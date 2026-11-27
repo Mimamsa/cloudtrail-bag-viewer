@@ -24,6 +24,10 @@
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QFileDialog>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QSpinBox>
 #include <QLabel>
 #include <QMainWindow>
 #include <QMatrix4x4>
@@ -583,6 +587,9 @@ struct Options {
    * affects neither the complete map nor exports.
    */
   size_t frame = 0, maxPoints = 1000000;
+  size_t rangeStart = 0; ///< 匯出起始幀（含）；EN: Inclusive first export frame.
+  size_t rangeEnd = std::numeric_limits<size_t>::max(); ///< 匯出結束幀（含）；EN: Inclusive last export frame.
+  bool rangeSpecified = false; ///< 是否指定區間；EN: Whether a range was specified.
   double initialRate = 1;      ///< 初始播放倍率。
   ///< EN: Initial playback rate.
   double benchmarkSeconds = 0; ///< 播放量測秒數，零表示不自動退出。
@@ -696,6 +703,8 @@ int main(int argc, char **argv) {
                "centers (binary XYZ + intensity)\n"
                "  --export-all-raw FILE.ply  Stream all original valid XYZ "
                "points + intensity (binary)\n"
+               "  --start-frame N       First export frame, inclusive (default 0)\n"
+               "  --end-frame N         Last export frame, inclusive (default last)\n"
                "  --max-points N        Maximum displayed points (default "
                "1000000)\n"
                "  --screenshot FILE.png Save initial 3D view and exit\n"
@@ -737,7 +746,13 @@ int main(int argc, char **argv) {
         }
       } else if (a == "--frame")
         o.frame = number(value());
-      else if (a == "--max-points")
+      else if (a == "--start-frame") {
+        o.rangeStart = number(value());
+        o.rangeSpecified = true;
+      } else if (a == "--end-frame") {
+        o.rangeEnd = number(value());
+        o.rangeSpecified = true;
+      } else if (a == "--max-points")
         o.maxPoints = number(value());
       else if (a == "--export")
         o.ply = value();
@@ -768,6 +783,12 @@ int main(int argc, char **argv) {
     if (o.benchmarkSeconds > 0 && !o.autoPlay)
       throw std::runtime_error("--benchmark-seconds requires --playback-rate");
     bag::Reader reader(o.path, o.topic, o.odometry ? o.odometryTopic : "");
+    if (o.rangeSpecified && o.exportAll.empty() && o.exportRaw.empty())
+      throw std::runtime_error("--start-frame/--end-frame require --export-all or --export-all-raw");
+    if (o.rangeEnd == std::numeric_limits<size_t>::max())
+      o.rangeEnd = reader.frames.size() - 1;
+    if (o.rangeStart > o.rangeEnd || o.rangeEnd >= reader.frames.size())
+      throw std::runtime_error("Invalid export frame range");
     if (o.all) {
       if (!o.accumulate)
         throw std::runtime_error("--all requires accumulated view");
@@ -846,16 +867,18 @@ int main(int argc, char **argv) {
     if (!o.ply.empty())
       bag::writePly(o.ply, initial);
     if (!o.exportAll.empty()) {
-      accumulation.seek(reader.frames.size() - 1);
-      bag::writeVoxelPly(o.exportAll, accumulation.grid);
-      std::cout << "Accumulated input points: "
-                << accumulation.grid.inputPoints()
-                << "\n5 cm voxels: " << accumulation.grid.size()
-                << "\nExported: " << o.exportAll << '\n';
+      if (o.rangeSpecified) {
+        bag::exportRangePly(reader, o.exportAll, o.rangeStart, o.rangeEnd, true);
+      } else {
+        accumulation.seek(reader.frames.size() - 1);
+        bag::writeVoxelPly(o.exportAll, accumulation.grid);
+      }
+      std::cout << "Exported voxel frames " << o.rangeStart << ".."
+                << o.rangeEnd << ": " << o.exportAll << '\n';
     }
     if (!o.exportRaw.empty()) {
-      bag::exportRawPly(reader, o.exportRaw);
-      std::cout << "Exported all original valid XYZ + intensity points: "
+      bag::exportRangePly(reader, o.exportRaw, o.rangeStart, o.rangeEnd, false);
+      std::cout << "Exported original valid XYZ + intensity points: "
                 << o.exportRaw << '\n';
     }
     if ((o.info || o.validate || !o.ply.empty() || !o.exportAll.empty() ||
@@ -888,7 +911,7 @@ int main(int argc, char **argv) {
     auto accumulated = new QCheckBox("Accumulate (5 cm)");
     accumulated->setChecked(o.accumulate);
     auto loadAll = new QPushButton("Load all frames");
-    auto exportAll = new QPushButton("Export all frames...");
+    auto exportAll = new QPushButton("Export frames...");
     auto exportMode = new QComboBox;
     exportMode->addItems(
         {"5 cm voxel centers", "All original XYZ + intensity"});
@@ -1212,50 +1235,53 @@ int main(int argc, char **argv) {
     /**
      * @brief 依匯出模式選擇完整體素或原始 XYZ，並保護輸入檔。
      *
-     * 完整體素匯出共用既有地圖以避免雙份累計；原始匯出則逐幀寫入，取消不提交目的檔。
+     * 區間匯出獨立於顯示地圖；取消不提交目的檔。
      *
      * @par English
      * Export either the complete voxel map or original XYZ with intensity, protecting the input
-     * file. Voxel export reuses the existing map to avoid a second copy; original export streams
-     * frame by frame and does not commit on cancellation.
+     * file. Range export uses an independent grid and does not commit on cancellation.
      */
     QObject::connect(exportAll, &QPushButton::clicked, [&]() {
       stop();
+      QDialog rangeDialog(&window);
+      rangeDialog.setWindowTitle("Export frame range");
+      QFormLayout form(&rangeDialog);
+      QSpinBox first, last;
+      first.setRange(0, int(reader.frames.size() - 1));
+      last.setRange(0, int(reader.frames.size() - 1));
+      last.setValue(int(reader.frames.size() - 1));
+      form.addRow("First frame (inclusive)", &first);
+      form.addRow("Last frame (inclusive)", &last);
+      QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+      form.addRow(&buttons);
+      QObject::connect(&buttons, &QDialogButtonBox::accepted, &rangeDialog, &QDialog::accept);
+      QObject::connect(&buttons, &QDialogButtonBox::rejected, &rangeDialog, &QDialog::reject);
+      if (rangeDialog.exec() != QDialog::Accepted)
+        return;
+      if (first.value() > last.value()) {
+        QMessageBox::warning(&window, "Invalid range", "First frame must not exceed last frame.");
+        return;
+      }
       auto path = QFileDialog::getSaveFileName(
-          &window, "Export every frame as one PLY",
-          exportMode->currentIndex() == 0 ? "all_clouds_5cm.ply"
-                                          : "all_clouds_raw.ply",
+          &window, "Export frame range as one PLY",
+          exportMode->currentIndex() == 0 ? "clouds_5cm.ply" : "clouds_raw.ply",
           "PLY point cloud (*.ply)");
       if (path.isEmpty())
         return;
       try {
         auto output = path.toStdString();
         protectInput(output);
-        bool complete;
-        if (exportMode->currentIndex() == 0) {
-          {
-            QSignalBlocker block(accumulated);
-            accumulated->setChecked(true);
-          }
-          complete = loadAccumulation(reader.frames.size() - 1);
-          view->resetCamera();
-          view->update();
-          showStatus();
-          if (complete)
-            bag::writeVoxelPly(output, accumulation.grid);
-        } else {
-          QProgressDialog progress("Exporting all original XYZ points...",
-                                   "Cancel", 0, int(reader.frames.size()),
-                                   &window);
-          progress.setWindowModality(Qt::ApplicationModal);
-          progress.setMinimumDuration(300);
-          complete =
-              bag::exportRawPly(reader, output, [&](size_t done, size_t total) {
-                if (done % 10 == 0 || done == total)
-                  progress.setValue(int(done));
-                return !progress.wasCanceled();
-              });
-        }
+        QProgressDialog progress("Exporting frames...", "Cancel", 0,
+                                 last.value() - first.value() + 1, &window);
+        progress.setWindowModality(Qt::ApplicationModal);
+        progress.setMinimumDuration(300);
+        bool complete = bag::exportRangePly(
+            reader, output, size_t(first.value()), size_t(last.value()),
+            exportMode->currentIndex() == 0, [&](size_t done, size_t total) {
+              if (done % 10 == 0 || done == total)
+                progress.setValue(int(done));
+              return !progress.wasCanceled();
+            });
         status->setText(complete ? "Exported: " + path
                                  : "Export cancelled; destination unchanged.");
       } catch (const std::exception &e) {

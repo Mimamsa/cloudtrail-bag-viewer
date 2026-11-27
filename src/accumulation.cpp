@@ -460,5 +460,40 @@ bool exportRawPly(Reader &reader, const std::string &path,
   writer.finish();
   return true;
 }
+bool exportRangePly(Reader &reader, const std::string &path, size_t first,
+                    size_t last, bool voxel, const Progress &progress) {
+  if (first > last || last >= reader.frames.size())
+    throw std::runtime_error("Invalid export frame range");
+  const size_t total = last - first + 1;
+  VoxelGrid grid(0.05, 0);
+  PlyWriter writer(path);
+  std::string frame;
+  for (size_t i = first; i <= last; ++i) {
+    auto cloud = reader.read(i);
+    if (i != first && frame != cloud.frame)
+      throw std::runtime_error("Cannot export mixed frame IDs without TF");
+    frame = cloud.frame;
+    if (voxel)
+      grid.add(cloud);
+    else
+      writer.append(cloud.points);
+    if (progress && !progress(i - first + 1, total))
+      return false;
+  }
+  if (voxel) {
+    std::vector<Point> batch;
+    batch.reserve(4096);
+    grid.forEachPoint([&](Point point) {
+      batch.push_back(point);
+      if (batch.size() == 4096) {
+        writer.append(batch);
+        batch.clear();
+      }
+    });
+    writer.append(batch);
+  }
+  writer.finish();
+  return true;
+}
 } // namespace bag
 // 中文：bag 命名空間。

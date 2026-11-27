@@ -413,5 +413,23 @@ void writeBinaryPly(const std::string &path, const std::vector<Point> &points);
  */
 bool exportRawPly(Reader &reader, const std::string &path,
                   const Progress &progress = {});
+/**
+ * @brief 匯出零起始且含兩端的幀區間；取消或失敗時保留原目的檔。
+ * @param reader 非擁有的讀取器。
+ * @param path PLY 目的路徑。
+ * @param first 起始幀（含）。
+ * @param last 結束幀（含）。
+ * @param voxel true 使用 5 cm 體素，false 保留原始點。
+ * @param progress 完成每幀後呼叫；回傳 false 取消。
+ * @return 完成並提交時為 true。
+ * @throws std::exception 區間無效、座標系不同或讀寫失敗。
+ * @par English
+ * Export an inclusive zero-based frame range to binary PLY. Reader is non-owning; voxel
+ * selects 5 cm cells instead of original points. Progress may cancel after each frame.
+ * Returns true on commit. Invalid ranges, mismatched frames and I/O errors throw; cancellation
+ * or failure preserves the destination. Voxel storage grows with the selected range.
+ */
+bool exportRangePly(Reader &reader, const std::string &path, size_t first,
+                    size_t last, bool voxel, const Progress &progress = {});
 } // namespace bag
 // 中文：bag 命名空間。

@@ -130,7 +130,7 @@ ctest --test-dir build --output-on-failure
 | Trajectory | 顯示截至目前幀的 Odometry 軌跡（金色） |
 | Accumulate (5 cm) | 切換累計點雲／原始單幀 |
 | Load all frames | 一次載入整包資料並顯示累計地圖 |
-| Export all frames... | 匯出整包資料，與目前滑桿位置無關 |
+| Export frames... | 選擇包含首尾的幀區間匯出，與目前滑桿位置無關 |
 | 匯出模式選單 | 5 cm voxel centers：完整體素地圖；All original XYZ + intensity：全部原始有效 XYZ 與強度 |
 | Fit view | 讓目前點雲完整入鏡 |
 | Fit every frame | 每次換幀重新調整視角 |
@@ -232,6 +232,9 @@ binary 模式每點為 16 bytes，依序儲存 little-endian 的四個 float32�
 
 # 整包原始有效 XYZ 與 intensity，不降取樣，逐幀串流寫入 binary PLY
 ./build/bag_cloud_viewer 2026-09-15-00-36-37.bag --export-all-raw all_clouds_raw.ply
+
+# 匯出第 100 至 200 幀（含首尾；也可搭配 --export-all-raw）
+./build/bag_cloud_viewer 2026-09-15-00-36-37.bag --export-all range.ply --start-frame 100 --end-frame 200
 
 # 保留原本的單幀顯示模式
 ./build/bag_cloud_viewer 2026-09-15-00-36-37.bag --single-frame

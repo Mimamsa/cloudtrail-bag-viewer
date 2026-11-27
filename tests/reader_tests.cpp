@@ -805,6 +805,17 @@ void checkBag(const std::string &compression) {
     }
     check(bag::exportRawPly(reader, exported.string()));
     checkBinaryPly(exported, {{1, 2, 3, 42.5f}, {1, 2, 3, 42.5f}});
+    check(bag::exportRangePly(reader, exported.string(), 1, 1, false));
+    checkBinaryPly(exported, {{1, 2, 3, 42.5f}});
+    check(bag::exportRangePly(reader, exported.string(), 0, 1, true));
+    checkBinaryPly(exported, {{1.025f, 2.025f, 3.025f, 42.5f}});
+    check(!bag::exportRangePly(reader, exported.string(), 0, 1, false,
+                               [](size_t, size_t) { return false; }));
+    checkBinaryPly(exported, {{1.025f, 2.025f, 3.025f, 42.5f}});
+    bool invalidRange = false;
+    try { bag::exportRangePly(reader, exported.string(), 1, 2, false); }
+    catch (const std::exception &) { invalidRange = true; }
+    check(invalidRange);
     std::filesystem::remove(exported);
 
     for (auto i : {1, 0, 1}) {

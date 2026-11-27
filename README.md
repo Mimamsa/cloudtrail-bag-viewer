@@ -130,7 +130,7 @@ Viewer controls:
 | Trajectory | Show the odometry trajectory through the current frame in gold |
 | Accumulate (5 cm) | Switch between the accumulated cloud and the original single frame |
 | Load all frames | Load the entire bag and display the accumulated map |
-| Export all frames... | Export the entire bag, regardless of the current slider position |
+| Export frames... | Choose an inclusive frame range and export it independently of the current slider position |
 | Export mode selector | 5 cm voxel centers: complete voxel map; All original XYZ + intensity: all original valid XYZ points and intensities |
 | Fit view | Fit the current cloud into the view |
 | Fit every frame | Refit the camera whenever the frame changes |
@@ -232,6 +232,9 @@ Frame indices start at **0**. `--info`, `--validate`, `--export`, `--export-all`
 
 # Stream every original valid XYZ point and its intensity to binary PLY
 ./build/bag_cloud_viewer 2026-09-15-00-36-37.bag --export-all-raw all_clouds_raw.ply
+
+# Export frames 100 through 200, inclusive (also works with --export-all-raw)
+./build/bag_cloud_viewer 2026-09-15-00-36-37.bag --export-all range.ply --start-frame 100 --end-frame 200
 
 # Display individual original frames
 ./build/bag_cloud_viewer 2026-09-15-00-36-37.bag --single-frame
